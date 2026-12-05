@@ -268,7 +268,7 @@ single_whois(struct Client *source_p, struct Client *target_p, int operspy)
 
 		ITER_COMM_CHANNELS(ps, pt, source_p->user->channel.head, target_p->user->channel.head, ms, mt, chptr)
 		{
-			if (mt == NULL)
+			if (mt == NULL || !delayjoin_visible(mt, source_p))
 				continue;
 
 			hdata_vis.chptr = chptr;
