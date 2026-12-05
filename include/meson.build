@@ -5,7 +5,7 @@ setup_h = configure_file(
 )
 
 serno_h = vcs_tag(
-  command: ['git', 'rev-list', '-1', '--no-commit-header', '--date=format:%Y%m%d', '--format=%cd-%h', 'HEAD'],
+  command: ['git', 'rev-parse', '--short', 'HEAD'],
   input: 'serno.h.in',
   output: 'serno.h',
   replace_string: '@SERNO@',
