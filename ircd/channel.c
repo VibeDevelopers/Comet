@@ -159,6 +159,55 @@ send_batched_channel_join(struct Channel *chptr, struct Client *client_p, const 
 			client_p->name, client_p->username, client_p->host, client_p->user->away);
 }
 
+/* Delayed membership state is separate from channel privilege flags. */
+unsigned int delayjoin_mode;
+
+bool
+delayjoin_visible(struct membership *ms, struct Client *viewer)
+{
+	return ms == NULL || !(ms->flags & CHFL_DELAYED) ||
+		ms->client_p == viewer ||
+		is_chanop(find_channel_membership(ms->chptr, viewer));
+}
+
+void
+delayjoin_reveal(struct membership *ms)
+{
+	rb_dlink_node *ptr;
+	struct Client *user;
+
+	if (ms == NULL || !(ms->flags & CHFL_DELAYED))
+		return;
+
+	user = ms->client_p;
+	RB_DLINK_FOREACH(ptr, ms->chptr->locmembers.head)
+	{
+		struct membership *recipient = ptr->data;
+		struct Client *target = recipient->client_p;
+
+		if (delayjoin_visible(ms, target))
+			continue;
+
+		if (IsClientCapable(target, CLICAP_EXTENDED_JOIN))
+			sendto_one(target, ":%s!%s@%s JOIN %s %s :%s",
+				user->name, user->username, user->host, ms->chptr->chname,
+				EmptyString(user->user->suser) ? "*" : user->user->suser,
+				user->info);
+		else
+			sendto_one(target, ":%s!%s@%s JOIN %s",
+				user->name, user->username, user->host, ms->chptr->chname);
+	}
+	ms->flags &= ~CHFL_DELAYED;
+}
+
+void
+delayjoin_reveal_all(struct Channel *chptr)
+{
+	rb_dlink_node *ptr;
+	RB_DLINK_FOREACH(ptr, chptr->members.head)
+		delayjoin_reveal(ptr->data);
+}
+
 /* find_channel_membership()
  *
  * input	- channel to find them in, client to find
@@ -250,6 +299,9 @@ add_user_to_channel(struct Channel *chptr, struct Client *client_p, int flags)
 	msptr->chptr = chptr;
 	msptr->client_p = client_p;
 	msptr->flags = flags;
+	if (delayjoin_mode && (chptr->mode.mode & delayjoin_mode) &&
+	    !(flags & (CHFL_CHANOP | CHFL_VOICE)))
+		msptr->flags |= CHFL_DELAYED;
 
 	RB_DLINK_FOREACH(p, client_p->user->channel.head)
 	{
@@ -522,6 +574,9 @@ channel_member_names(struct Channel *chptr, struct Client *client_p, int show_eo
 		{
 			msptr = ptr->data;
 			target_p = msptr->client_p;
+
+			if (!delayjoin_visible(msptr, client_p))
+				continue;
 
 			if(IsInvisible(target_p) && !is_member)
 				continue;
