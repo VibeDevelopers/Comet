@@ -159,6 +159,13 @@ typedef int (*ExtbanFunc)(const char *data, struct Client *client_p,
 #define CHFL_QUIETED		0x0010  /* cached as being +q victim */
 #define ONLY_SERVERS		0x0020
 #define ONLY_OPERS		0x0040
+#define CHFL_DELAYED 0x0020 /* membership not yet announced */
+
+extern unsigned int delayjoin_mode;
+extern bool delayjoin_visible(struct membership *, struct Client *);
+extern void delayjoin_reveal(struct membership *);
+extern void delayjoin_reveal_all(struct Channel *);
+
 #define ALL_MEMBERS		CHFL_PEON
 #define ONLY_CHANOPS		CHFL_CHANOP
 #define ONLY_CHANOPSVOICED	(CHFL_CHANOP|CHFL_VOICE)
