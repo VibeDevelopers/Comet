@@ -986,6 +986,7 @@ chm_op(struct Client *source_p, struct Channel *chptr,
 		mode_changes[mode_count].id = targ_p->id;
 		mode_changes[mode_count++].arg = targ_p->name;
 
+		delayjoin_reveal(mstptr);
 		mstptr->flags |= CHFL_CHANOP;
 	}
 	else
@@ -1048,6 +1049,7 @@ chm_voice(struct Client *source_p, struct Channel *chptr,
 		mode_changes[mode_count].id = targ_p->id;
 		mode_changes[mode_count++].arg = targ_p->name;
 
+		delayjoin_reveal(mstptr);
 		mstptr->flags |= CHFL_VOICE;
 	}
 	else
