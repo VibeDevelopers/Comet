@@ -3,6 +3,7 @@ extension_modules = [
   'cap_realhost',
   'chantype_dummy',
   'chm_adminonly',
+  'chm_delayjoin',
   'chm_operonly',
   'chm_insecure',
   'chm_nonotice',
