@@ -910,6 +910,9 @@ sendto_channel_local_internal(struct Client *one, int type, struct Client *sourc
 		if (target_p == one)
 			continue;
 
+		if (!delayjoin_visible(find_channel_membership(chptr, source_p), target_p))
+			continue;
+
 		if (IsIOError(target_p))
 			continue;
 
@@ -1111,6 +1114,9 @@ sendto_common_channels_local_internal(struct Client *one, struct Client *user, u
 		{
 			msptr = uptr->data;
 			target_p = msptr->client_p;
+
+			if (!delayjoin_visible(mscptr, target_p))
+				continue;
 
 			if(IsIOError(target_p) ||
 			   target_p->serial == current_serial ||
