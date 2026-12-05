@@ -235,6 +235,8 @@ m_who(struct MsgBuf *msgbuf_p, struct Client *client_p, struct Client *source_p,
 		RB_DLINK_FOREACH(lp, target_p->user->channel.head)
 		{
 			msptr = lp->data;
+			if (!delayjoin_visible(msptr, source_p))
+				continue;
 			chptr = msptr->chptr;
 
 			member = IsMember(source_p, chptr);
@@ -319,6 +321,9 @@ who_common_channel(struct Client *source_p, struct Channel *chptr,
 	{
 		msptr = ptr->data;
 		target_p = msptr->client_p;
+
+		if (!delayjoin_visible(msptr, source_p))
+			continue;
 
 		if(!IsInvisible(target_p) || IsMarked(target_p))
 			continue;
@@ -447,6 +452,9 @@ do_who_on_channel(struct Client *source_p, struct Channel *chptr,
 	{
 		msptr = ptr->data;
 		target_p = msptr->client_p;
+
+		if (!delayjoin_visible(msptr, source_p))
+			continue;
 
 		if(server_oper && !SeesOper(target_p, source_p))
 			continue;
