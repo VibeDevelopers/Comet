@@ -740,6 +740,7 @@ msg_channel(enum message_type msgtype,
 		if(result == CAN_SEND_OPV ||
 		   !flood_attack_channel(msgtype, source_p, chptr, chptr->chname))
 		{
+			delayjoin_reveal(find_channel_membership(chptr, source_p));
 			sendto_channel_flags_tags(client_p, ALL_MEMBERS, source_p, chptr,
 				cli_cap, NOCAPS, serv_cap, NOCAPS,
 				msgbuf_p->n_tags, msgbuf_p->tags, fmt, cmdname[msgtype], chptr->chname, text);
@@ -908,6 +909,7 @@ msg_channel_flags(enum message_type msgtype, struct Client *client_p,
 		return;
 	}
 
+	delayjoin_reveal(find_channel_membership(chptr, source_p));
 	sendto_channel_flags_tags(client_p, type, source_p, chptr,
 		cli_cap, NOCAPS, serv_cap, NOCAPS,
 		msgbuf_p->n_tags, msgbuf_p->tags, fmt, cmdname[msgtype], c, chptr->chname, text);
