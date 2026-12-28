@@ -36,6 +36,9 @@
 #define MSG_NOSIGNAL 0
 #endif
 
+#ifdef HAVE_LIBSCTP
+#include <netinet/sctp.h>
+#endif
 
 struct timeout_data
 {
