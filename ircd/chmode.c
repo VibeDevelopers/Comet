@@ -787,7 +787,8 @@ chm_ban(struct Client *source_p, struct Channel *chptr,
      * also make sure it will always fit on a line with channel
      * name etc.
      */
-    if(strlen(mask) > MIN(BANLEN, MODEBUFLEN - 5)) {
+	if(mask == NULL || strlen(mask) > MIN(BANLEN, MODEBUFLEN - 5))
+    {
         sendto_one_numeric(source_p, ERR_INVALIDBAN,
                            form_str(ERR_INVALIDBAN),
                            chptr->chname, c, arg);
