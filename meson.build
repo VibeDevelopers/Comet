@@ -279,6 +279,15 @@ endif
 
 rpath = prefix / get_option('libdir')
 
+# On NetBSD the installed binary kept its build-tree rpath despite
+# install_rpath on the targets, so libircd.so was not found in its
+# own prefix. Bake the install libdir in at link time there; other
+# OSes rely on Meson's install-time rewriting, so adding it
+# everywhere would put the libdir in the rpath twice.
+if host_machine.system() == 'netbsd'
+  add_project_link_arguments('-Wl,-R' + rpath, language: 'c')
+endif
+
 add_project_arguments(c_args, language: 'c')
 add_project_arguments('-D_GNU_SOURCE', language: 'c')
 
