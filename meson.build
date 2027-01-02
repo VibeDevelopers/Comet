@@ -7,13 +7,52 @@ project('comet', 'c',
 
 cc = meson.get_compiler('c')
 
+# Dependency prefixes that live outside the compiler's default search
+# path: pkgsrc (/usr/pkg on NetBSD, /opt/local on macOS/SmartOS), ports
+# (/usr/local on the other BSDs) and Homebrew (/opt/homebrew or
+# /usr/local on macOS). Add whichever apply on this OS ourselves, so a
+# plain 'meson setup build' finds libraries such as libltdl and their
+# headers without LIBRARY_PATH/C_INCLUDE_PATH/-L/-I flags from the user.
+fs = import('fs')
+extra_prefixes = []
+if host_machine.system() == 'netbsd'
+  extra_prefixes = ['/usr/pkg']
+elif host_machine.system() in ['freebsd', 'openbsd', 'dragonfly']
+  extra_prefixes = ['/usr/local']
+elif host_machine.system() == 'darwin'
+  extra_prefixes = ['/opt/homebrew', '/usr/local', '/opt/local']
+elif host_machine.system() == 'sunos'
+  extra_prefixes = ['/opt/local', '/usr/local']
+endif
+
+extra_lib_dirs = []
+foreach prefix : extra_prefixes
+  if fs.is_dir(prefix / 'include')
+    add_project_arguments('-I' + prefix / 'include', language: 'c')
+  endif
+  if fs.is_dir(prefix / 'lib')
+    extra_lib_dirs += prefix / 'lib'
+    if host_machine.system() == 'darwin'
+      rpath_arg = '-Wl,-rpath,' + prefix / 'lib'
+    else
+      rpath_arg = '-Wl,-R' + prefix / 'lib'
+    endif
+    add_project_link_arguments('-L' + prefix / 'lib', rpath_arg,
+                               language: 'c')
+  endif
+endforeach
+
 # Required dependencies
 flex = find_program('flex', 'lex', required: true)
 bison = find_program('bison', 'yacc', 'byacc', required: true)
 socket_dep = cc.find_library('socket', required: false)
-sqlite3_dep = dependency('sqlite3', required: true)
+sqlite3_dep = dependency('sqlite3', required: false)
+if not sqlite3_dep.found()
+  sqlite3_dep = cc.find_library('sqlite3', dirs: extra_lib_dirs,
+                                required: true)
+endif
 dl_dep = dependency('dl', required: false)
-ltdl_dep = cc.find_library('ltdl', required: true)
+ltdl_dep = cc.find_library('ltdl', dirs: extra_lib_dirs, required: true)
 crypt_dep = cc.find_library('crypt', required: false)
 if not crypt_dep.found()
   crypt_dep = cc.find_library('descrypt', required: false)
@@ -34,10 +73,25 @@ have_mbedtls = false
 have_gnutls = false
 
 # TLS libraries
-mbedtls_lib = cc.find_library('mbedtls', required: get_option('mbedtls'))
-mbedx509_lib = cc.find_library('mbedx509', required: get_option('mbedtls'))
-mbedcrypto_lib = cc.find_library('mbedcrypto', required: get_option('mbedtls'))
-openssl_dep = dependency('openssl', version: '>=1.1.0', required: get_option('openssl'))
+mbedtls_lib = cc.find_library('mbedtls', dirs: extra_lib_dirs,
+                              required: get_option('mbedtls'))
+mbedx509_lib = cc.find_library('mbedx509', dirs: extra_lib_dirs,
+                              required: get_option('mbedtls'))
+mbedcrypto_lib = cc.find_library('mbedcrypto', dirs: extra_lib_dirs,
+                              required: get_option('mbedtls'))
+openssl_dep = dependency('openssl', version: '>=1.1.0', required: false)
+if not openssl_dep.found() and not get_option('openssl').disabled()
+  # Base-system OpenSSL (e.g. NetBSD) may not be in pkg-config's search
+  # path even though the headers and libraries are installed.
+  ssl_lib = cc.find_library('ssl', dirs: extra_lib_dirs, required: false)
+  crypto_lib = cc.find_library('crypto', dirs: extra_lib_dirs,
+                               required: false)
+  if ssl_lib.found() and crypto_lib.found()
+    openssl_dep = declare_dependency(dependencies: [ssl_lib, crypto_lib])
+  elif get_option('openssl').enabled()
+    error('OpenSSL support enabled but OpenSSL was not found')
+  endif
+endif
 gnutls_dep = dependency('gnutls', required: get_option('gnutls'))
 
 if mbedtls_lib.found() and mbedx509_lib.found() and mbedcrypto_lib.found()

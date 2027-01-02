@@ -1,45 +1,65 @@
 #!/bin/sh
 
+# Generate help index files. Portable POSIX sh/awk only: no GNU or BSD
+# specific options (the old version used 'column -c 65 -x', whose flags
+# differ between GNU, BSD and other column implementations).
+
 set -eu
 
 SOURCE="$1"
-: ${DESTDIR:=/}
+
+: "${DESTDIR:=/}"
+
 OUTPUT="${DESTDIR%/}/${2#/}"
 
 echo "Writing help indexes to $OUTPUT from $SOURCE"
 
-USERS_INDEX="$OUTPUT/users/index"
-OPERS_INDEX="$OUTPUT/opers/index"
+# Print words from stdin in columns across the page, max 65 wide,
+# like 'column -c 65 -x'.
+format_columns() {
+    awk '
+        { words[++n] = $0; if (length($0) > max) max = length($0) }
+        END {
+            if (n == 0) exit
+            width = max + 2
+            cols = int(65 / width)
+            if (cols < 1) cols = 1
+            for (i = 1; i <= n; i++) {
+                printf "%-*s", width, words[i]
+                if (i % cols == 0 || i == n) printf "\n"
+            }
+        }'
+}
 
-# Build users index
-mkdir -p "$OUTPUT/users/"
-rm -f "$USERS_INDEX.tmp"
-for help in "$SOURCE/users/"*; do
-  if [ -f "$help" ]; then
-    basename "$help" >> "$USERS_INDEX.tmp"
-  fi
-done
+build_index() {
+    # $1 = subdir (users/opers), $2 = title, rest = extra entries
+    subdir="$1"
+    title="$2"
+    shift 2
+    index="$OUTPUT/$subdir/index"
+    mkdir -p "$OUTPUT/$subdir"
+    rm -f "$index.tmp"
+    for help in "$SOURCE/$subdir/"*; do
+        if [ -f "$help" ]; then
+            basename "$help" >> "$index.tmp"
+        fi
+    done
+    for link in "$@"; do
+        echo "$link" >> "$index.tmp"
+    done
+    echo "$title" > "$index"
+    echo '' >> "$index"
+    if [ -f "$index.tmp" ]; then
+        LC_ALL=C sort -u "$index.tmp" | LC_ALL=C tr 'a-z' 'A-Z' |
+            format_columns >> "$index"
+        rm -f "$index.tmp"
+    fi
+}
 
-# Add symlinks to users index
-for link in topic accept admin names links away whowas version kick who invite quit join list nick oper part time credits motd userhost users whois ison lusers user help pass error challenge knock ping pong map trace chantrace extban monitor batch; do
-  echo "$link" >> "$USERS_INDEX.tmp"
-done
+build_index users 'Help topics available to users:' \
+    topic accept admin names links away whowas version kick who invite \
+    quit join list nick oper part time credits motd userhost users whois \
+    ison lusers user help pass error challenge knock ping pong map trace \
+    chantrace extban monitor batch
 
-echo 'Help topics available to users:' > "$USERS_INDEX"
-echo '' >> "$USERS_INDEX"
-cat "$USERS_INDEX.tmp" | sed -e 's|^users/||' | sort -u | tr a-z A-Z | column -c 65 -x | expand >> "$USERS_INDEX"
-rm -f "$USERS_INDEX.tmp"
-
-# Build opers index
-mkdir -p "$OUTPUT/opers/"
-rm -f "$OPERS_INDEX.tmp"
-for help in "$SOURCE/opers/"*; do
-  if [ -f "$help" ]; then
-    basename $help >> "$OPERS_INDEX.tmp"
-  fi
-done
-
-echo 'Help topics available to opers:' > "$OPERS_INDEX"
-echo '' >> "$OPERS_INDEX"
-cat "$OPERS_INDEX.tmp" | sed -e 's|^opers/||' | sort -u | tr a-z A-Z | column -c 65 -s ' ' -x | expand >> "$OPERS_INDEX"
-rm -f "$OPERS_INDEX.tmp"
+build_index opers 'Help topics available to opers:'
