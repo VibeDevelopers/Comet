@@ -7,7 +7,7 @@
 #
 # Options are passed to meson setup as -Dkey=value.
 # If prefix= is not supplied, defaults to ~/ircd.
-# The build directory is always 'build'.
+# The build directory is always 'build'. Re-running reconfigures it.
 
 set -e
 
@@ -15,88 +15,128 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 
 command -v meson >/dev/null 2>&1 || die "meson not found in PATH"
 
+# Work from the source tree, wherever the script was invoked from.
+CDPATH= cd "$(dirname "$0")" || die "cannot cd to source directory"
+
 BUILDDIR="build"
 
-if [ $# -eq 1 ] && [ "$1" = "help" ]; then
-    echo "Usage: ./setup [key=value ...]"
-    echo ""
-    echo "Available options (from meson_options.txt):"
-    echo ""
-    OPTFILE="$(dirname "$0")/meson_options.txt"
-    [ -f "$OPTFILE" ] || die "meson_options.txt not found"
-    awk '
-        { gsub(/\r/, ""); line = $0 }
-        /option\(/ {
-            block = line
-            next
-        }
-        block != "" {
-            block = block " " line
-        }
-        block != "" && /\)/ {
-            # name
-            s = block; sub(/.*option\('"'"'/, "", s); sub(/'"'"'.*/, "", s)
-            name = s
+if [ $# -eq 1 ]; then
+    case "$1" in
+        help|-h|--help)
+            echo "Usage: ./setup [key=value ...]"
+            echo ""
+            echo "Available options:"
+            echo ""
+            if [ -f meson.options ]; then
+                OPTFILE="meson.options"
+            elif [ -f meson_options.txt ]; then
+                OPTFILE="meson_options.txt"
+            else
+                die "meson.options / meson_options.txt not found"
+            fi
+            awk '
+                { gsub(/\r/, ""); line = $0 }
+                /option\(/ {
+                    block = line
+                    next
+                }
+                block != "" {
+                    block = block " " line
+                }
+                block != "" && /\)/ {
+                    # name
+                    s = block; sub(/.*option\('"'"'/, "", s); sub(/'"'"'.*/, "", s)
+                    name = s
 
-            # description
-            s = block; sub(/.*description:[[:space:]]*'"'"'/, "", s); sub(/'"'"'.*/, "", s)
-            desc = s
+                    # description
+                    s = block; sub(/.*description:[ ]*'"'"'/, "", s); sub(/'"'"'.*/, "", s)
+                    desc = s
 
-            # default value (string/boolean/feature)
-            defval = ""
-            s = block
-            if (match(s, /value:[[:space:]]*'"'"'[^'"'"']*'"'"'/)) {
-                v = substr(s, RSTART, RLENGTH)
-                sub(/value:[[:space:]]*'"'"'/, "", v); sub(/'"'"'.*/, "", v)
-                defval = v
-            } else if (match(s, /value:[[:space:]]*[0-9]+/)) {
-                v = substr(s, RSTART, RLENGTH)
-                sub(/value:[[:space:]]*/, "", v)
-                defval = v
-            } else if (match(s, /value:[[:space:]]*(true|false)/)) {
-                v = substr(s, RSTART, RLENGTH)
-                sub(/value:[[:space:]]*/, "", v)
-                defval = v
-            }
+                    # default value (string/boolean/feature/integer)
+                    defval = ""
+                    s = block
+                    if (match(s, /value:[ ]*'"'"'[^'"'"']*'"'"'/)) {
+                        v = substr(s, RSTART, RLENGTH)
+                        sub(/value:[ ]*'"'"'/, "", v); sub(/'"'"'.*/, "", v)
+                        defval = v
+                    } else if (match(s, /value:[ ]*[0-9]+/)) {
+                        v = substr(s, RSTART, RLENGTH)
+                        sub(/value:[ ]*/, "", v)
+                        defval = v
+                    } else if (match(s, /value:[ ]*(true|false)/)) {
+                        v = substr(s, RSTART, RLENGTH)
+                        sub(/value:[ ]*/, "", v)
+                        defval = v
+                    }
 
-            printf "  %-20s %s", name, desc
-            if (defval != "") printf " (default: %s)", defval
-            printf "\n"
-            block = ""
-            name = ""
-        }
-    ' "$OPTFILE"
-    echo ""
-    echo "Example: ./setup topiclen=390 nicklen=30 prefix=/opt/ircd"
-    exit 0
+                    printf "  %-20s %s", name, desc
+                    if (defval != "") printf " (default: %s)", defval
+                    printf "\n"
+                    block = ""
+                    name = ""
+                }
+            ' "$OPTFILE"
+            echo ""
+            echo "Example: ./setup topiclen=390 nicklen=30 prefix=/opt/ircd"
+            exit 0
+            ;;
+    esac
 fi
 
-has_prefix=0
-MESON_OPTS=""
+PREFIX=""
+has_optimization=0
 
-for arg in "$@"; do
+# Rewrite "$@" in place from key=value to -Dkey=value, preserving
+# values containing spaces (no unquoted word splitting).
+n=$#
+while [ "$n" -gt 0 ]; do
+    arg=$1
+    shift
+    n=$((n - 1))
     case "$arg" in
-        prefix=*)  has_prefix=1; MESON_OPTS="$MESON_OPTS -D$arg" ;;
-        *=*)       MESON_OPTS="$MESON_OPTS -D$arg" ;;
-        *)         die "Unrecognised argument '$arg' (expected key=value)" ;;
+        prefix=*)
+            PREFIX=${arg#prefix=}
+            # Expand a leading ~/ ourselves; the shell does not do it
+            # inside a plain argument.
+            case "$PREFIX" in
+                '~')   PREFIX=$HOME ;;
+                '~/'*) PREFIX=$HOME/${PREFIX#'~/'} ;;
+            esac
+            arg="prefix=$PREFIX"
+            ;;
+        optimization=*)
+            has_optimization=1
+            ;;
+        *=*)
+            ;;
+        *)
+            die "Unrecognised argument '$arg' (expected key=value)"
+            ;;
     esac
+    set -- "$@" "-D$arg"
 done
 
-if [ "$has_prefix" -eq 0 ]; then
-    DEFAULT_PREFIX="$HOME/ircd"
-    echo "No prefix= given; defaulting to $DEFAULT_PREFIX"
-    MESON_OPTS="$MESON_OPTS -Dprefix=$DEFAULT_PREFIX"
-    mkdir -p "$DEFAULT_PREFIX"
-else
-    for arg in "$@"; do
-        case "$arg" in
-            prefix=*) mkdir -p "${arg#prefix=}" ;;
-        esac
-    done
+if [ -z "$PREFIX" ] && [ ! -f "$BUILDDIR/build.ninja" ]; then
+    PREFIX="$HOME/ircd"
+    echo "No prefix= given; defaulting to $PREFIX"
+    set -- "$@" "-Dprefix=$PREFIX"
 fi
 
-echo "==> meson setup $BUILDDIR $MESON_OPTS"
-meson setup "$BUILDDIR" --optimization 2 $MESON_OPTS
+if [ "$has_optimization" -eq 0 ]; then
+    set -- "$@" "-Doptimization=2"
+fi
+
+if [ -n "$PREFIX" ]; then
+    mkdir -p "$PREFIX" || die "cannot create prefix directory $PREFIX"
+fi
+
+if [ -f "$BUILDDIR/build.ninja" ]; then
+    echo "==> meson setup --reconfigure $BUILDDIR $*"
+    meson setup --reconfigure "$BUILDDIR" "$@"
+else
+    echo "==> meson setup $BUILDDIR $*"
+    meson setup "$BUILDDIR" "$@"
+fi
 
 echo "==> meson compile -C $BUILDDIR"
 meson compile -C "$BUILDDIR"
@@ -105,4 +145,13 @@ echo "==> meson test -C $BUILDDIR"
 meson test -C "$BUILDDIR"
 
 echo "==> meson install -C $BUILDDIR"
-exec meson install -C "$BUILDDIR"
+meson install -C "$BUILDDIR"
+
+echo ""
+if [ -n "$PREFIX" ]; then
+    echo "Installed to $PREFIX"
+    echo "Run it with: $PREFIX/bin/comet"
+else
+    echo "Installed to the prefix already configured in $BUILDDIR"
+    echo "Check it with: meson configure $BUILDDIR | grep '^  prefix'"
+fi
