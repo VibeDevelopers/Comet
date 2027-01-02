@@ -32,6 +32,7 @@
 #if (HAVE_KEVENT)
 
 #include <sys/event.h>
+#include <unistd.h>
 
 /* jlemon goofed up and didn't add EV_SET until fbsd 4.3 */
 
@@ -150,7 +151,9 @@ rb_init_netio_kqueue(void)
 	{
 		return errno;
 	}
-	kqmax = getdtablesize();
+	kqmax = (int)sysconf(_SC_OPEN_MAX);
+	if(kqmax <= 0)
+		kqmax = 1024;
 	kqlst = rb_malloc(sizeof(struct kevent) * kqmax);
 	kqout = rb_malloc(sizeof(struct kevent) * kqmax);
 	rb_open(kq, RB_FD_UNKNOWN, "kqueue fd");
